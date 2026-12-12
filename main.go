@@ -341,6 +341,18 @@ func (a *Agent) startStatic(folder string) (int, error) {
 	return a.staticPort, nil
 }
 func staticHandler(root string) http.Handler {
+	// Canonicalize the serving root just as we canonicalize requested files.
+	// On Windows, EvalSymlinks may expand short directory names or junctions.
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return http.HandlerFunc(http.NotFound)
+	}
+
+	root, err = filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return http.HandlerFunc(http.NotFound)
+	}
+
 	allowed := map[string]bool{".html": true, ".htm": true, ".css": true, ".js": true, ".mjs": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".svg": true, ".webp": true, ".ico": true, ".woff": true, ".woff2": true, ".ttf": true, ".mp4": true, ".webm": true, ".mp3": true}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
