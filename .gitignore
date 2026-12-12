@@ -1,0 +1,6 @@
+/dist/
+/assets/cloudflared.exe
+!/assets/.gitkeep
+*.key
+*.pem
+*.exe

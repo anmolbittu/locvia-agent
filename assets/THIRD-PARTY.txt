@@ -1,0 +1,1 @@
+Cloudflare cloudflared (https://github.com/cloudflare/cloudflared), Apache License 2.0. Copyright and original notices belong to upstream authors. The Locvia source does not modify the upstream executable. Review all upstream dependency notices and include them with your distribution. Locvia is not affiliated with Cloudflare.

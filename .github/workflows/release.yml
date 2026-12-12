@@ -1,0 +1,56 @@
+name: Build signed Locvia Windows release
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+concurrency:
+  group: locvia-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-amd64:
+    runs-on: windows-latest
+    env:
+      CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION || '2026.12.0' }}
+      CLOUDFLARED_SHA256: ${{ vars.CLOUDFLARED_SHA256 || 'd0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba' }}
+      LOCVIA_WEB_ORIGIN: ${{ vars.LOCVIA_WEB_ORIGIN }}
+      LOCVIA_RELEASE_PUBLIC_KEY: ${{ vars.LOCVIA_RELEASE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Validate release inputs
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Use a stable semantic release tag.' }
+          if ($env:CLOUDFLARED_VERSION -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Set pinned CLOUDFLARED_VERSION.' }
+          if ($env:CLOUDFLARED_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Set trusted CLOUDFLARED_SHA256.' }
+          if ([string]::IsNullOrWhiteSpace($env:LOCVIA_WEB_ORIGIN)) { throw 'Set the real Netlify HTTPS origin.' }
+          if ([string]::IsNullOrWhiteSpace($env:LOCVIA_RELEASE_PUBLIC_KEY)) { throw 'Set publisher key.' }
+      - name: Fetch pinned Cloudflare runtime
+        shell: pwsh
+        run: |
+          $file=Join-Path $env:RUNNER_TEMP "cloudflared.exe"
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$env:CLOUDFLARED_VERSION/cloudflared-windows-amd64.exe" -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $env:CLOUDFLARED_SHA256.ToLower()) { throw 'Cloudflare checksum mismatch.' }
+      - name: Build and test
+        shell: pwsh
+        run: |
+          ./build-windows.ps1 -Cloudflared (Join-Path $env:RUNNER_TEMP "cloudflared.exe") -CloudflaredSha256 $env:CLOUDFLARED_SHA256 -WebOrigin $env:LOCVIA_WEB_ORIGIN -Version ($env:GITHUB_REF_NAME.Substring(1)) -ReleasePublicKey $env:LOCVIA_RELEASE_PUBLIC_KEY -ReleaseRepo $env:GITHUB_REPOSITORY
+      - name: Sign update manifest
+        shell: pwsh
+        env:
+          LOCVIA_RELEASE_PRIVATE_KEY: ${{ secrets.LOCVIA_RELEASE_PRIVATE_KEY }}
+        run: |
+          go run ./cmd/signrelease sign ($env:GITHUB_REF_NAME.Substring(1)) dist/Locvia-windows-amd64.exe dist/locvia-windows-amd64.json
+          if ($LASTEXITCODE -ne 0) { throw 'Release signing failed.' }
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist/Locvia.exe dist/Locvia-windows-amd64.exe dist/locvia-windows-amd64.json dist/CLOUDFLARED-LICENSE.txt dist/THIRD-PARTY.txt --verify-tag --latest --title "Locvia $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed.' }
